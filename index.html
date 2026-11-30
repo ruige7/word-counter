@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Word Counter — count words, characters &amp; reading time</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #f4f6f8; color: #1c2430; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; padding: 32px 16px;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #12161c; color: #e6ebf0; }
+    textarea, .card { background: #1b212a; border-color: #2c3644; color: #e6ebf0; }
+    .freq-bar { background: #2c3644; }
+  }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  p.sub { margin: 0 0 24px; color: #667085; }
+  main { width: 100%; max-width: 760px; }
+  textarea {
+    width: 100%; min-height: 220px; resize: vertical; padding: 14px;
+    font: 1rem/1.6 system-ui, sans-serif; border: 1px solid #d0d7de;
+    border-radius: 10px; background: #fff; color: inherit; outline: none;
+  }
+  textarea:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.18); }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px; margin: 16px 0;
+  }
+  .card {
+    background: #fff; border: 1px solid #d0d7de; border-radius: 10px;
+    padding: 14px; text-align: center;
+  }
+  .card b { display: block; font-size: 1.5rem; }
+  .card span { font-size: .85rem; color: #667085; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  button {
+    padding: 8px 16px; border-radius: 8px; border: 1px solid #d0d7de;
+    background: #fff; color: inherit; cursor: pointer; font: inherit;
+  }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  button:hover { filter: brightness(.96); }
+  label { font-size: .9rem; color: #667085; }
+  input[type="number"] { width: 72px; padding: 6px; border-radius: 6px; border: 1px solid #d0d7de; background: inherit; color: inherit; }
+  h2 { font-size: 1.1rem; margin: 8px 0 12px; }
+  .freq { display: grid; gap: 8px; }
+  .freq-row { display: grid; grid-template-columns: 140px 1fr 48px; gap: 10px; align-items: center; font-size: .9rem; }
+  .freq-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .freq-bar { height: 10px; background: #e5e9ee; border-radius: 5px; overflow: hidden; }
+  .freq-bar i { display: block; height: 100%; background: #2563eb; }
+  .empty { color: #667085; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Word Counter</h1>
+  <p class="sub">Paste or type text — live word, character, sentence and reading-time stats.</p>
+
+  <textarea id="input" placeholder="Type or paste your text here…" spellcheck="false"></textarea>
+
+  <div class="grid" id="stats">
+    <div class="card"><b id="words">0</b><span>Words</span></div>
+    <div class="card"><b id="chars">0</b><span>Characters</span></div>
+    <div class="card"><b id="charsNoSpace">0</b><span>Characters (no spaces)</span></div>
+    <div class="card"><b id="sentences">0</b><span>Sentences</span></div>
+    <div class="card"><b id="paragraphs">0</b><span>Paragraphs</span></div>
+    <div class="card"><b id="readingTime">0 min</b><span>Reading time</span></div>
+  </div>
+
+  <div class="row">
+    <label>Reading speed
+      <input type="number" id="wpm" value="200" min="50" max="1000" step="10"> wpm
+    </label>
+    <button id="copyBtn">Copy text</button>
+    <button id="clearBtn">Clear</button>
+    <button class="primary" id="sampleBtn">Load sample</button>
+  </div>
+
+  <h2>Most frequent words</h2>
+  <div class="freq" id="freq"><p class="empty">Nothing to show yet — type some text above.</p></div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var input = document.getElementById("input");
+  var wpmInput = document.getElementById("wpm");
+  var freqBox = document.getElementById("freq");
+
+  function countWords(text) {
+    var trimmed = text.trim();
+    if (!trimmed) return 0;
+    return trimmed.split(/\s+/).length;
+  }
+
+  function countSentences(text) {
+    var parts = text.split(/[.!?]+(?:\s|$)/).filter(function (s) { return s.trim().length > 0; });
+    return parts.length;
+  }
+
+  function countParagraphs(text) {
+    return text.split(/\n\s*\n/).filter(function (p) { return p.trim().length > 0; }).length;
+  }
+
+  function topWords(text, limit) {
+    var counts = Object.create(null);
+    text.toLowerCase().replace(/[^\p{L}\p{N}'-]+/gu, " ").split(/\s+/)
+      .forEach(function (w) {
+        w = w.replace(/^['-]+|['-]+$/g, "");
+        if (w.length > 1) counts[w] = (counts[w] || 0) + 1;
+      });
+    return Object.keys(counts).map(function (w) { return { word: w, n: counts[w] }; })
+      .sort(function (a, b) { return b.n - a.n; }).slice(0, limit);
+  }
+
+  function render() {
+    var text = input.value;
+    var words = countWords(text);
+    var wpm = Math.max(50, parseInt(wpmInput.value, 10) || 200);
+    var minutes = words / wpm;
+
+    document.getElementById("words").textContent = words.toLocaleString();
+    document.getElementById("chars").textContent = text.length.toLocaleString();
+    document.getElementById("charsNoSpace").textContent = text.replace(/\s/g, "").length.toLocaleString();
+    document.getElementById("sentences").textContent = countSentences(text).toLocaleString();
+    document.getElementById("paragraphs").textContent = countParagraphs(text).toLocaleString();
+    document.getElementById("readingTime").textContent =
+      minutes < 1 ? "< 1 min" : (Math.round(minutes * 10) / 10) + " min";
+
+    var top = topWords(text, 10);
+    if (!top.length) {
+      freqBox.innerHTML = '<p class="empty">Nothing to show yet — type some text above.</p>';
+      return;
+    }
+    var max = top[0].n;
+    freqBox.innerHTML = top.map(function (item) {
+      var pct = Math.round((item.n / max) * 100);
+      return '<div class="freq-row"><span class="freq-word"></span>' +
+        '<span class="freq-bar"><i style="width:' + pct + '%"></i></span>' +
+        '<span>' + item.n + '</span></div>';
+    }).join("");
+    Array.prototype.forEach.call(freqBox.querySelectorAll(".freq-word"), function (el, i) {
+      el.textContent = top[i].word;
+    });
+  }
+
+  input.addEventListener("input", render);
+  wpmInput.addEventListener("input", render);
+
+  document.getElementById("clearBtn").addEventListener("click", function () {
+    input.value = ""; render(); input.focus();
+  });
+
+  document.getElementById("copyBtn").addEventListener("click", function () {
+    var btn = this;
+    navigator.clipboard.writeText(input.value).then(function () {
+      btn.textContent = "Copied!";
+      setTimeout(function () { btn.textContent = "Copy text"; }, 1500);
+    });
+  });
+
+  document.getElementById("sampleBtn").addEventListener("click", function () {
+    input.value = "The quick brown fox jumps over the lazy dog. " +
+      "Word counters help writers stay within limits and readers know how long a text will take.\n\n" +
+      "Paste any text here and watch the counts update as you type. The most frequent words " +
+      "appear below, so you can spot repetition at a glance.";
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
